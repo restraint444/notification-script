@@ -1,0 +1,119 @@
+import random
+import asyncio
+import os
+from telegram import Bot, Update
+from telegram.ext import Application, CommandHandler, ContextTypes
+from telegram.ext import ConversationHandler, MessageHandler, filters
+from telegram.constants import ChatAction
+# -*- coding: utf-8 -*-
+
+# ─── Your bot token ───
+TOKEN = '8457968143:AAFccS--V1Htn38cZXeGV-kRPJIlW9m4KV8'
+
+# ─── Session Management ───
+sessions = {}        # {chat_id: "focus" / "focus2" / "focus3" / None}
+tasks = {}           # {chat_id: asyncio.Task}
+message_index = {}   # {chat_id: index for restraint messages}
+
+# ─── Focus Mode Ping Intervals
+# 10s schedule for 60 minutes (360 pings)
+focus_intervals = [10] * 360
+# 20s schedule
+focus2_intervals = [20] * 180
+# 30s schedule
+focus3_intervals = [30] * 120
+
+# ─── Restraint Messages (Looped In Order) ───
+restraint_messages = [
+    "focus"
+]
+# /begin Focus Mode
+async def focus1(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.message.chat.id
+    await update.message.reply_text("Focus Mode started")
+    task = asyncio.create_task(run_focus(chat_id, context.bot, focus_intervals))
+    tasks[chat_id] = task
+    sessions[chat_id] = "focus"
+    message_index[chat_id] = 0
+
+# /begin Focus Mode
+async def focus2(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.message.chat.id
+    await update.message.reply_text("Focus Mode started")
+    task = asyncio.create_task(run_focus(chat_id, context.bot, focus2_intervals))
+    tasks[chat_id] = task
+    sessions[chat_id] = "focus2"
+    message_index[chat_id] = 0
+
+# /begin Focus Mode 
+async def focus3(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.message.chat.id
+    await update.message.reply_text("Focus Mode started")
+    task = asyncio.create_task(run_focus(chat_id, context.bot, focus3_intervals))
+    tasks[chat_id] = task
+    sessions[chat_id] = "focus3"
+    message_index[chat_id] = 0
+
+# /stop Focus Mode
+async def stop(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.message.chat.id
+    if chat_id in tasks:
+        tasks[chat_id].cancel()
+        tasks.pop(chat_id, None)
+    sessions[chat_id] = None
+    message_index.pop(chat_id, None)
+    await update.message.reply_text("Focus Mode stopped.")
+
+# Focus Mode Logic
+async def run_focus(chat_id, bot: Bot, intervals):
+    print(f"Focus session started for {chat_id}")
+    if chat_id not in message_index:
+        message_index[chat_id] = 0
+    for delay in intervals:
+        if sessions.get(chat_id) not in ["focus", "focus2", "focus3"]:
+            sessions[chat_id] = None
+            message_index.pop(chat_id, None)
+            break
+        try:
+            quote = restraint_messages[message_index[chat_id]]
+            await bot.send_message(chat_id=chat_id, text=f" {quote}")
+            print(f":Focus Ping: {quote} (Next in {delay}s)")
+            message_index[chat_id] = (message_index[chat_id] + 1) % len(restraint_messages)
+            jitter = random.uniform(0.9, 1.1)
+            await asyncio.sleep(delay * jitter)
+        except Exception as e:
+            print(f":exclamation: Error: {e}")
+            break
+    else:
+        await bot.send_message(chat_id=chat_id, text=":nice")
+        sessions[chat_id] = None
+        message_index.pop(chat_id, None)
+
+
+# /start Training Intro
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = update.message.chat.id
+    try:
+        if chat_id in sessions:
+            sessions[chat_id] = None
+
+        await update.message.reply_text("Notification Delivery\n\n")
+    except Exception as e:
+        print(e)
+
+
+# ⬇️ completely top-level, no indentation
+def main():
+    app = Application.builder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("stop", stop))
+    app.add_handler(CommandHandler("focus1", focus1))
+    app.add_handler(CommandHandler("focus2", focus2))
+    app.add_handler(CommandHandler("focus3", focus3))
+
+    print("Bot is running... Ready for orders!")
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
